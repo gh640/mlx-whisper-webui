@@ -11,7 +11,7 @@ LANGUAGE = "ja"
 
 def main():
     iface = build_interface(hf_repo=HF_REPO, language=LANGUAGE)
-    iface.launch()
+    iface.launch(server_name="127.0.0.1", share=False)
 
 
 def build_interface(hf_repo: str, language: str):
