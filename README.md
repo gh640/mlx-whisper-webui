@@ -8,6 +8,10 @@ Fast STT (Speach-to-Text) Web UI with mlx-whisper. The model is Whisper Large-3-
 - Python `>=3.12`
 - uv `>=0.4.0`
 
+## Security notice
+
+The current Gradio dependency installs a vulnerable version of `orjson`. Until [issue #3](https://github.com/gh640/mlx-whisper-webui/issues/3) is resolved, avoid untrusted inputs, LAN or internet exposure, tunnels and reverse proxies. Stop the app when not needed. The app explicitly binds to loopback and disables Gradio sharing; this reduces exposure but does not fix the vulnerability. See [the upstream disclosure](https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/).
+
 ## Usage
 
 Install the packages.
