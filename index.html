@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MLX Whisper · Japanese transcription</title>
+<style>
+  body { max-width: 42rem; margin: 8vh auto; padding: 0 1rem; background: #f3f6fb; color: #192849; font: 1rem/1.5 system-ui }
+  main { background: white; padding: 1.5rem; border: 1px solid #dae1ed; border-radius: 1rem }
+  h1 { margin: 0; letter-spacing: -.04em }
+  p { color: #52617c; margin-top: .3rem }
+  button, input::file-selector-button { font: inherit; background: #e8eef8; color: inherit; padding: .55rem 1rem; border: none; border-radius: .6rem; cursor: pointer }
+  button:disabled { opacity: .5; cursor: default }
+  #send { background: #204fc6; color: white }
+  input { max-width: 100%; margin-bottom: .75rem }
+  audio, textarea { width: 100%; margin: 1rem 0 }
+  textarea { box-sizing: border-box; font: inherit; border: 1px solid #c6d1e4; border-radius: .6rem; padding: .75rem }
+  #status { display: block; margin-top: .75rem }
+</style>
+<main>
+  <h1>MLX Whisper</h1>
+  <p>Japanese transcription · Whisper Turbo · Up to 100 MiB</p>
+  <input id="file" type="file" accept="audio/*" aria-label="Audio file">
+  <button id="record">Record</button>
+  <audio controls></audio>
+  <button id="send" disabled>Transcribe</button>
+  <button id="clear">Clear</button>
+  <output id="status" role="status"></output>
+  <textarea readonly rows="8" aria-label="Transcript" placeholder="Transcript"></textarea>
+</main>
+<script>
+  const file = document.querySelector('#file')
+  const record = document.querySelector('#record')
+  const send = document.querySelector('#send')
+  const clear = document.querySelector('#clear')
+  const player = document.querySelector('audio')
+  const result = document.querySelector('textarea')
+  const message = document.querySelector('#status')
+  let audio, recorder
+
+  function select(blob) {
+    if (player.src) URL.revokeObjectURL(player.src)
+    player.removeAttribute('src')
+    player.load()
+    audio = blob
+    if (audio) player.src = URL.createObjectURL(audio)
+    send.disabled = !audio
+    result.value = message.textContent = ''
+  }
+  file.onchange = () => select(file.files[0])
+  clear.onclick = () => { file.value = ''; select(null) }
+
+  function lock(active) {
+    file.disabled = clear.disabled = active
+    send.disabled = active || !audio
+  }
+  record.disabled = !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder
+  record.onclick = async () => {
+    record.disabled = true
+    if (recorder) {
+      recorder.stop()
+      return
+    }
+    lock(true)
+    player.pause()
+    player.inert = true
+    player.onplay = () => player.pause()
+    let stream
+    function finish() {
+      stream?.getTracks().forEach(track => track.stop())
+      player.onplay = null
+      player.inert = false
+      recorder = null
+      record.textContent = 'Record'
+      record.disabled = false
+      lock(false)
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({audio: true})
+      recorder = new MediaRecorder(stream)
+      const chunks = []
+      let failed = false
+      recorder.onerror = () => { failed = true }
+      recorder.ondataavailable = event => chunks.push(event.data)
+      recorder.onstop = () => {
+        const clip = new Blob(chunks, {type: recorder.mimeType})
+        finish()
+        if (failed || !clip.size) {
+          message.textContent = 'Recording failed. Check the microphone and try again.'
+          return
+        }
+        file.value = ''
+        select(clip)
+      }
+      recorder.start()
+      record.textContent = 'Stop recording'
+      record.disabled = false
+      message.textContent = 'Recording…'
+    } catch {
+      finish()
+      message.textContent = 'Could not record. Check microphone access.'
+    }
+  }
+  send.onclick = async () => {
+    lock(true)
+    record.disabled = true
+    result.value = ''
+    message.textContent = 'Transcribing…'
+    try {
+      const response = await fetch('/transcribe', {
+        method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: audio
+      })
+      if (!response.ok) {
+        message.textContent = (await response.json()).detail
+        return
+      }
+      result.value = await response.text()
+      message.textContent = 'Done'
+    } catch {
+      message.textContent = 'Could not read the response. Check the server log.'
+    } finally {
+      lock(false)
+      record.disabled = !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder
+    }
+  }
+</script>
+</html>
