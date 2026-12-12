@@ -49,6 +49,10 @@ before reintroducing Gradio or orjson.
 uv run --locked --with httpx==0.28.1 python -m unittest -v
 ```
 
-The tests mock MLX. On an Apple Silicon Mac, also transcribe a short Japanese
+The Python tests mock MLX. To check recording and recovery with simulated
+browser events, run `node --test recording.test.mjs` with Node.js 22 or later.
+Node.js is only needed for this test.
+
+On an Apple Silicon Mac, also transcribe a short Japanese
 clip and a microphone recording, then try an invalid audio file and confirm
 that an error appears and another valid clip can be submitted.

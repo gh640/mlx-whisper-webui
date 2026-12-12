@@ -61,9 +61,14 @@
       return
     }
     lock(true)
+    player.pause()
+    player.inert = true
+    player.onplay = () => player.pause()
     let stream
     function finish() {
       stream?.getTracks().forEach(track => track.stop())
+      player.onplay = null
+      player.inert = false
       recorder = null
       record.textContent = 'Record'
       record.disabled = false
@@ -73,11 +78,18 @@
       stream = await navigator.mediaDevices.getUserMedia({audio: true})
       recorder = new MediaRecorder(stream)
       const chunks = []
+      let failed = false
+      recorder.onerror = () => { failed = true }
       recorder.ondataavailable = event => chunks.push(event.data)
       recorder.onstop = () => {
-        file.value = ''
-        select(new Blob(chunks, {type: recorder.mimeType}))
+        const clip = new Blob(chunks, {type: recorder.mimeType})
         finish()
+        if (failed || !clip.size) {
+          message.textContent = 'Recording failed. Check the microphone and try again.'
+          return
+        }
+        file.value = ''
+        select(clip)
       }
       recorder.start()
       record.textContent = 'Stop recording'
