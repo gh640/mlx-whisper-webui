@@ -1,0 +1,63 @@
+name: Verify Gradio 6.33.1
+on:
+  push:
+    branches: [verify/gradio-6-33-1]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      GRADIO_ANALYTICS_ENABLED: "False"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - run: |
+          uname -m
+          sed -i '' 's/gradio>=5.1.0/gradio==6.33.1/' pyproject.toml
+          uv lock
+          uv lock --check
+          git diff uv.lock | gzip | base64 | fold -w 160 | sed 's/^/DIFF:/'
+          ! grep -i orjson uv.lock
+          uv sync --locked
+          uv pip check
+          uv tree --frozen --invert --package meteorjson
+      - run: |
+          .venv/bin/python - <<'PY'
+          import sys, importlib.util, wave
+          from unittest.mock import Mock
+          assert importlib.util.find_spec('orjson') is None
+          sys.modules['mlx_whisper'] = mock = Mock()
+          import main
+          from gradio_client import Client, handle_file
+          ui = main.build_interface(main.HF_REPO, main.LANGUAGE)
+          print(ui.input_components[0].sources)
+          assert set(ui.input_components[0].sources)=={'upload','microphone'}
+          with wave.open('sample.wav','wb') as f:
+              f.setparams((1,2,16000,0,'NONE','NONE'))
+              f.writeframes(bytes(32000))
+          mock.transcribe.return_value={'text':'こんにちは'}
+          _, url, _ = ui.launch(prevent_thread_lock=True,share=False)
+          try:
+              c=Client(url)
+              assert c.predict(None,fn_index=0) is None
+              mock.transcribe.assert_not_called()
+              def submit(): return c.predict(handle_file('sample.wav'),fn_index=0)
+              assert submit()=='こんにちは'
+              print(mock.transcribe.call_args)
+              assert mock.transcribe.call_args.kwargs==dict(language='ja',path_or_hf_repo=main.HF_REPO)
+              mock.transcribe.side_effect=ValueError('invalid input')
+              try: submit()
+              except Exception as e: assert 'invalid input' in str(e), str(e)
+              else: raise AssertionError()
+              mock.transcribe.side_effect=None
+              assert submit()=='こんにちは'
+              print('smoke passed')
+          finally: ui.close()
+          PY
+      - run: .venv/bin/python -c "import mlx.core as mx; print(mx.default_device())"
