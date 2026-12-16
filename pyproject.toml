@@ -5,7 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "gradio>=5.1.0",
+    "gradio==6.33.1",
     "mlx-whisper>=0.3.0",
 ]
 
