@@ -22,42 +22,54 @@ jobs:
           sed -i '' 's/gradio>=5.1.0/gradio==6.33.1/' pyproject.toml
           uv lock
           uv lock --check
-          git diff uv.lock | gzip | base64 | fold -w 160 | sed 's/^/DIFF:/'
-          ! grep -i orjson uv.lock
+          git hash-object uv.lock
           uv sync --locked
-          uv pip check
-          uv tree --frozen --invert --package meteorjson
+          command -v ffmpeg || brew install ffmpeg
+          say -v Kyoko -o test.aiff 'こんにちは。今日は日本語の音声認識をテストしています。'
+          ffmpeg -loglevel error -i test.aiff -ar 44100 -ac 1 test.wav
+          uv pip install playwright
+          .venv/bin/playwright install chromium --only-shell
       - run: |
-          .venv/bin/python - <<'PY'
-          import sys, importlib.util, wave
-          from unittest.mock import Mock
-          assert importlib.util.find_spec('orjson') is None
-          sys.modules['mlx_whisper'] = mock = Mock()
-          import main
+          .venv/bin/python -u - <<'PY'
+          import main, pathlib
           from gradio_client import Client, handle_file
-          ui = main.build_interface(main.HF_REPO, main.LANGUAGE)
-          print(ui.input_components[0].sources)
-          assert set(ui.input_components[0].sources)=={'upload','microphone'}
-          with wave.open('sample.wav','wb') as f:
-              f.setparams((1,2,16000,0,'NONE','NONE'))
-              f.writeframes(bytes(32000))
-          mock.transcribe.return_value={'text':'こんにちは'}
-          _, url, _ = ui.launch(prevent_thread_lock=True,share=False)
-          try:
-              c=Client(url)
-              assert c.predict(None,fn_index=0) is None
-              mock.transcribe.assert_not_called()
-              def submit(): return c.predict(handle_file('sample.wav'),fn_index=0)
-              assert submit()=='こんにちは'
-              print(mock.transcribe.call_args)
-              assert mock.transcribe.call_args.kwargs==dict(language='ja',path_or_hf_repo=main.HF_REPO)
-              mock.transcribe.side_effect=ValueError('invalid input')
-              try: submit()
-              except Exception as e: assert 'invalid input' in str(e), str(e)
-              else: raise AssertionError()
-              mock.transcribe.side_effect=None
-              assert submit()=='こんにちは'
-              print('smoke passed')
-          finally: ui.close()
+          from playwright.sync_api import sync_playwright
+          ui=main.build_interface(main.HF_REPO,main.LANGUAGE)
+          _,url,_=ui.launch(prevent_thread_lock=True,share=False)
+          c=Client(url)
+          def predict(path): return c.predict(handle_file(path),fn_index=0)
+          pathlib.Path('bad.wav').write_bytes(b'invalid')
+          try: predict('bad.wav')
+          except Exception as e: print('rejected',str(e)[:120])
+          else: raise AssertionError()
+          result=predict('test.wav')
+          print('actual',result)
+          assert '日本語' in result
+          with sync_playwright() as pw:
+              b=pw.chromium.launch(args=['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--use-file-for-fake-audio-capture='+str(pathlib.Path('test.wav').resolve())])
+              p=b.new_page(permissions=['microphone'])
+              p.goto(url)
+              p.wait_for_timeout(3000)
+              def buttons():
+                  print(p.locator('button:visible').evaluate_all("bs=>bs.map(b=>[b.innerText,b.title,b.ariaLabel])"))
+              buttons()
+              p.locator('input[type=file]').first.set_input_files('test.wav')
+              def check():
+                  p.get_by_role('button',name='Submit',exact=True).click()
+                  p.wait_for_function("Array.from(document.querySelectorAll('textarea')).some(t=>t.value.includes('日本語'))",timeout=90000)
+                  print('browser',p.locator('textarea').evaluate_all('ts=>ts.map(t=>t.value)'))
+              check()
+              p.reload()
+              p.wait_for_timeout(2500)
+              p.locator('button:visible').evaluate_all("bs=>bs.find(b=>/microphone|record/i.test([b.innerText,b.title,b.ariaLabel].join(' '))).click()")
+              p.wait_for_timeout(1200)
+              buttons()
+              p.locator('button:visible').evaluate_all("bs=>bs.find(b=>/start recording|record audio|^record /i.test([b.innerText,b.title,b.ariaLabel].join(' ')))?.click()")
+              p.wait_for_timeout(6500)
+              buttons()
+              p.locator('button:visible').evaluate_all("bs=>bs.find(b=>/stop/i.test([b.innerText,b.title,b.ariaLabel].join(' '))).click()")
+              p.wait_for_timeout(2000)
+              check()
+              b.close()
+          ui.close()
           PY
-      - run: .venv/bin/python -c "import mlx.core as mx; print(mx.default_device())"
