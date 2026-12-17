@@ -13,7 +13,7 @@ Fast STT (Speach-to-Text) Web UI with mlx-whisper. The model is Whisper Large-3-
 Install the packages.
 
 ```bash
-uv sync
+uv sync --locked
 ```
 
 Run the app.
@@ -25,6 +25,11 @@ uv run main.py
 Open http://127.0.0.1:7860 with your browser and you can view the app.
 
 ![screenshot](./assets/screenshot-1.png)
+
+Keep the app on localhost and use trusted audio files. Check that
+`GRADIO_SERVER_NAME` and `GRADIO_SHARE` are unset before starting it.
+After upgrading from Gradio 5, sync the environment and restart the app
+to pick up the updated dependencies.
 
 ## Reference
 
