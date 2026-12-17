@@ -33,7 +33,7 @@ jobs:
           UV_PROJECT_ENVIRONMENT=.new uv sync --locked
           uv pip check --python .new/bin/python
           git hash-object uv.lock
-          .old/bin/python -c "from huggingface_hub import snapshot_download; print(snapshot_download('mlx-community/whisper-turbo',allow_patterns=['config.json','weights.npz']))"
+          .old/bin/python -c "from huggingface_hub import snapshot_download; print(snapshot_download('mlx-community/whisper-turbo'))"
           export HF_HUB_OFFLINE=1
           cat > compare.py <<'PY'
           import hashlib, json, resource, time, wave
