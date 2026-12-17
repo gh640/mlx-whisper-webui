@@ -4,7 +4,7 @@ Fast STT (Speach-to-Text) Web UI with mlx-whisper. The model is Whisper Large-3-
 
 ## Prerequisites
 
-- Apple Silicon Mac
+- Apple Silicon Mac running macOS 14 (Sonoma) or later
 - Python `>=3.12`
 - uv `>=0.4.0`
 
