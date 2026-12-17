@@ -1,0 +1,64 @@
+name: Benchmark MLX for Japanese transcription
+on:
+  push:
+    branches: [verify/mlx-0-32-5]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      GRADIO_ANALYTICS_ENABLED: "False"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - run: |
+          sysctl -n machdep.cpu.brand_string
+          sw_vers
+          command -v ffmpeg || brew install ffmpeg
+          say -v Kyoko -o short.aiff 'こんにちは。今日は日本語の音声認識をテストしています。'
+          say -v Kyoko -o long.aiff '今日は日本語の音声認識をテストしています。来週の月曜日は朝九時から会議があります。資料は金曜日までに共有してください。午後は図書館で本を借りて、駅の近くでコーヒーを飲みました。帰り道に雨が降ってきたので、傘を買いました。明日の天気予報は晴れです。週末は家族と湖まで自転車で出かける予定です。お弁当と水筒を忘れずに持っていきましょう。最後に、録音した音声を文字に変換し、処理時間とメモリ使用量を比較します。これでテストを終了します。'
+          for f in short long; do
+            ffmpeg -loglevel error -i "$f.aiff" -ar 16000 -ac 1 "$f.wav"
+            ffprobe -v error -show_entries format=duration "$f.wav"
+          done
+          UV_PROJECT_ENVIRONMENT=.old uv sync --locked
+          uv lock --upgrade-package mlx==0.32.5 --upgrade-package mlx-metal==0.32.5
+          uv lock --check
+          UV_PROJECT_ENVIRONMENT=.new uv sync --locked
+          uv pip check --python .new/bin/python
+          git hash-object uv.lock
+          .old/bin/python -c "from huggingface_hub import snapshot_download; print(snapshot_download('mlx-community/whisper-turbo',allow_patterns=['config.json','weights.npz']))"
+          export HF_HUB_OFFLINE=1
+          cat > compare.py <<'PY'
+          import hashlib, json, resource, time, wave
+          from importlib.metadata import version
+          from pathlib import Path
+          import mlx.core as mx
+          import main
+          
+          assert mx.default_device() == mx.gpu
+          assert version("mlx") == version("mlx-metal")
+          print("ENV",version("mlx"),version("mlx-whisper"),mx.default_device(),flush=True)
+          for audio in ["short.wav","short.wav","long.wav","short.wav","long.wav","short.wav","long.wav"]:
+              mx.reset_peak_memory()
+              t=time.perf_counter()
+              text=main.transcribe(audio, main.HF_REPO, main.LANGUAGE)
+              mx.synchronize()
+              elapsed=time.perf_counter()-t
+              assert text and "日本語" in text
+              print("RESULT",json.dumps(dict(v=version("mlx"),audio=audio,sec=round(elapsed,4),rss=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/2**20,1),peak=round(mx.get_peak_memory()/2**20,1),digest=hashlib.sha256(text.encode()).hexdigest()[:12],length=len(text))),flush=True)
+              if audio=="long.wav" and not Path("shown").exists():
+                  print("TRANSCRIPT",text)
+                  Path("shown").touch()
+              if audio=="short.wav": print("SHORT",text)
+          PY
+          for v in old new new old; do
+            rm -f shown
+            ".$v/bin/python" -u compare.py
+          done
